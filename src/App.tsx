@@ -126,12 +126,13 @@ export default function App() {
     const control = new AbortController();
     request.current = control;
     try {
-      const { photo, aspect, blob } = await prepare(file);
+      const { photo, aspect, blob, thumbnail } = await prepare(file);
       const result = await extract(blob, control.signal);
       if (control.signal.aborted) return;
       open({
         graph: result.data,
         photo,
+        thumbnail,
         aspect,
         warnings: result.warnings,
         source:

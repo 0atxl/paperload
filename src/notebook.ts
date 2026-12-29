@@ -47,6 +47,7 @@ export const label = (p: Patch, g: Graph) =>
 export type Page = {
   graph: Graph;
   photo?: string;
+  thumbnail?: string;
   aspect: number;
   source: string;
   warnings?: string[];
@@ -102,7 +103,8 @@ export async function prepare(file: File) {
       0.86,
     ),
   );
-  return { photo, aspect, blob };
+  const thumbnail = canvas.toDataURL("image/jpeg", 0.86).split(",")[1];
+  return { photo, aspect, blob, thumbnail };
 }
 export function exportGraph(graph: Graph) {
   const a = document.createElement("a");

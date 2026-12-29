@@ -30,12 +30,14 @@ type RunProps = {
   graph: Graph;
   aspect: number;
   photo?: string;
+  thumbnail?: string;
   stage: (child: ReactNode) => ReactNode;
   suggested: number;
   ceiling?: number | null;
 };
 
 function Explain({
+  thumbnail,
   input,
   sim,
   apply,
@@ -43,20 +45,27 @@ function Explain({
   ask,
 }: {
   input: DiagnosisInput;
+  thumbnail?: string;
   sim?: Sim;
   apply: (p: Patch) => void;
   close: () => void;
   ask: boolean;
 }) {
+  const [draft, write] = useState("");
+  const [question, send] = useState("");
   const [result, receive] = useState<Result<Diagnosis>>();
   const [error, fail] = useState("");
   const [retry, retryNow] = useState(0);
   const [choice, choose] = useState(-1);
   useEffect(() => {
-    if (!ask && !retry) return;
+    if (!ask && !retry && !question) return;
     const control = new AbortController();
     fail("");
-    diagnose(input, control.signal)
+    diagnose(
+      input,
+      control.signal,
+      question ? { question, photo: thumbnail } : undefined,
+    )
       .then((r) => {
         if (!control.signal.aborted) receive(r);
       })
@@ -64,7 +73,7 @@ function Explain({
         if (!control.signal.aborted) fail(e.message);
       });
     return () => control.abort();
-  }, [input, ask, retry]);
+  }, [input, ask, retry, question, thumbnail]);
   const patch = result?.data.patch;
   const best = input.allowed.findIndex(
     (p) =>
@@ -80,12 +89,13 @@ function Explain({
     () => (sim && selected ? compare(sim, selected) : null),
     [sim, selected],
   );
-  const loading = (ask || retry > 0) && !result && !error;
+  const loading = (ask || retry > 0 || !!question) && !result && !error;
   return (
     <aside className="panel diagnosis" aria-label="Experiment preview">
       <button className="close" aria-label="Close preview" onClick={close}>
         <X />
       </button>
+      {question && <strong className="question">{question}</strong>}
       {loading ? (
         <p role="status">
           <LoaderCircle className="spin" /> Asking Gemma 4…
@@ -163,11 +173,49 @@ function Explain({
           )}
         </>
       )}
+      {!loading && (
+        <form
+          className="ask"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!draft.trim()) return;
+            send(draft.trim());
+            write("");
+            receive(undefined);
+            fail("");
+            retryNow((n) => n + 1);
+          }}
+        >
+          <label htmlFor="ask">Ask Gemma 4</label>
+          <div>
+            <input
+              id="ask"
+              value={draft}
+              onChange={(e) => write(e.target.value)}
+              placeholder="What if…?"
+              maxLength={320}
+            />
+            <button
+              className="primary"
+              disabled={!draft.trim()}
+              aria-label="Send question"
+            >
+              <ArrowRight />
+            </button>
+          </div>
+          <small>
+            {thumbnail
+              ? "Sends the resized sketch and current readings to Google."
+              : "Uses the current diagram and readings."}
+          </small>
+        </form>
+      )}
     </aside>
   );
 }
 
 export function Run({
+  thumbnail,
   exportLive,
   graph,
   aspect,
@@ -332,6 +380,7 @@ export function Run({
       )}
       {panel && (
         <Explain
+          thumbnail={thumbnail}
           input={panel.input}
           ask={panel.ask}
           sim={sim}

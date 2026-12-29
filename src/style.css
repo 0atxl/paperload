@@ -663,3 +663,27 @@ input:not([type="range"], [type="checkbox"]) {
     top: 47px;
   }
 }
+.ask {
+  border-top: 1px solid var(--rule);
+  padding-top: 12px;
+}
+.ask div {
+  display: flex;
+  gap: 6px;
+  margin: 5px 0;
+}
+.ask input {
+  min-width: 0;
+  flex: 1;
+}
+.ask small {
+  display: block;
+  font-size: 12px;
+}
+.question {
+  padding-right: 24px;
+  overflow-wrap: anywhere;
+}
+.diagnosis p {
+  overflow-wrap: anywhere;
+}

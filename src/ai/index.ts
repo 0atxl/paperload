@@ -42,10 +42,14 @@ export function extract(image: Blob, signal?: AbortSignal) {
   return post<Graph>("extract", image, "image/jpeg", signal);
 }
 
-export async function diagnose(input: DiagnosisInput, signal?: AbortSignal) {
+export async function diagnose(
+  input: DiagnosisInput,
+  signal?: AbortSignal,
+  followup?: { question: string; photo?: string },
+) {
   const result = await post<Diagnosis>(
     "diagnose",
-    JSON.stringify(input),
+    JSON.stringify({ ...input, ...followup }),
     "application/json",
     signal,
   );

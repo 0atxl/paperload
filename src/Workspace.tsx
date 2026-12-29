@@ -158,6 +158,7 @@ export function Notebook({
       </header>
       {run ? (
         <Run
+          thumbnail={page.thumbnail}
           exportLive={exportLive}
           graph={g}
           stage={stage}
