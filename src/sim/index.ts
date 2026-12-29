@@ -9,12 +9,38 @@ import type {
   Stats,
   WindowStats,
 } from "../../shared/types";
-import { interpret, planFor } from "./topology";
+import {
+  MAX_BUFFER,
+  MAX_CAPACITY,
+  interpret,
+  isWaitingStage,
+  planFor,
+} from "./topology";
 
-export { interpret };
+export { MAX_BUFFER, MAX_CAPACITY, interpret, isWaitingStage };
 
 const dt = 0.1; // seconds for systems, minutes for everyday queues
 const tolerance = 1e-6;
+const MIN_WARMUP = 20;
+const MAX_WARMUP = 500;
+const MEASURE_TICKS = 100;
+
+export type ProbeConfig = { step: number; max: number };
+export type RecoveryStatus =
+  | "recovered"
+  | "draining"
+  | "partial"
+  | "accumulating"
+  | "unimproved"
+  | "healthy";
+export type ComparisonAssessment = {
+  status: RecoveryStatus;
+  sustainable: boolean;
+  recovered: boolean;
+  draining: boolean;
+  accumulating: boolean;
+  baselineOverloaded: boolean;
+};
 
 function empty(capacity: number): Stats {
   return {
@@ -53,9 +79,9 @@ export function allowedPatches(sim: Sim): Patch[] {
     if (n.kind === "client") continue;
     if (sim.snapshot.nodes[n.id]!.offline) {
       choices.push({ action: "revive_node", target: n.id });
-    } else {
+    } else if (n.capacity! > 0) {
       for (const factor of [2, 3] as const) {
-        if (n.capacity! * factor <= Number.MAX_SAFE_INTEGER)
+        if (n.capacity! * factor <= MAX_CAPACITY)
           choices.push({ action: "scale_node", factor, target: n.id });
       }
     }
@@ -126,6 +152,57 @@ export function step(
     if (n.kind === "client") status.incomingRps = inputRps / plan.clientCount;
     nodes[n.id] = status;
   }
+
+  // For everyday queue waiting stages, compute downstream intake headroom in reverse topological order
+  // so waiting rooms buffer upstream of service bottlenecks while preserving exact flow conservation.
+  const releaseCap = new Map<string, number>();
+  if (plan.waiting.size > 0) {
+    const avail = new Map<string, number>();
+    for (let i = plan.order.length - 1; i >= 0; i--) {
+      const id = plan.order[i]!;
+      const n = byId.get(id)!;
+      const out = plan.outgoing.get(id)!;
+      if (nodes[id]!.offline) {
+        avail.set(id, 0);
+        continue;
+      }
+      if (plan.waiting.has(id)) {
+        const nextId = edges[out[0]!]!.to;
+        const waitingSiblings = (plan.incoming.get(nextId) ?? []).filter(
+          (pid) => plan.waiting.has(pid) && !nodes[pid]!.offline,
+        ).length;
+        const downstream =
+          (avail.get(nextId) ?? 0) / Math.max(1, waitingSiblings);
+        releaseCap.set(id, downstream);
+        const freeBufRate = Math.max(
+          0,
+          (n.buffer! - prev.nodes[id]!.queued) / dt,
+        );
+        avail.set(id, downstream + freeBufRate);
+      } else if (n.kind === "lb") {
+        const liveTargets = out
+          .map((ei) => edges[ei]!.to)
+          .filter((tid) => !nodes[tid]!.offline);
+        if (!liveTargets.length) {
+          avail.set(id, 0);
+        } else {
+          const minChild = Math.min(
+            ...liveTargets.map((tid) => avail.get(tid) ?? 0),
+          );
+          avail.set(id, Math.min(n.capacity!, liveTargets.length * minChild));
+        }
+      } else if (n.kind === "client") {
+        avail.set(id, Infinity);
+      } else {
+        const headroom = Math.max(
+          0,
+          n.capacity! - prev.nodes[id]!.queued / dt,
+        );
+        avail.set(id, headroom);
+      }
+    }
+  }
+
   const edgeRps = edges.map(() => 0);
   let completedRps = 0;
   function send(index: number, rate: number) {
@@ -148,8 +225,11 @@ export function step(
       continue;
     }
     const work = incoming + previous / dt;
+    const limit = plan.waiting.has(id)
+      ? (releaseCap.get(id) ?? 0)
+      : stats.capacity;
     const processed =
-      n.kind === "client" ? work : Math.min(work, stats.capacity);
+      n.kind === "client" ? work : Math.min(work, limit);
     stats.processedRps = processed;
     const remaining = (work - processed) * dt;
     stats.queued = Math.min(remaining, n.buffer!);
@@ -177,8 +257,18 @@ export function step(
       }
     } else if (n.kind === "lb") {
       const live = out.filter((i) => !nodes[edges[i]!.to]!.offline);
-      if (!live.length) stats.droppedRps += processed;
-      for (const i of live) send(i, processed / live.length);
+      const targets = live.length
+        ? live
+        : out.filter((i) => {
+            const target = byId.get(edges[i]!.to)!;
+            return (
+              target.kind === "cache" &&
+              !!target.bypassOnFailure &&
+              plan.outgoing.get(target.id)!.length > 0
+            );
+          });
+      if (!targets.length) stats.droppedRps += processed;
+      for (const i of targets) send(i, processed / targets.length);
     } else if (out.length) {
       send(out[0]!, processed);
     } else {
@@ -206,44 +296,142 @@ export function step(
   return { graph, routes, snapshot };
 }
 
-function measure(start: Sim, rate: number, command?: Command) {
+function settled(prev: Snapshot, next: Snapshot) {
+  if (
+    Math.abs(next.completedRps - prev.completedRps) > tolerance ||
+    Math.abs(next.droppedRps - prev.droppedRps) > tolerance
+  )
+    return false;
+  for (const id in next.nodes) {
+    if (Math.abs(next.nodes[id]!.queued - prev.nodes[id]!.queued) > tolerance)
+      return false;
+  }
+  return true;
+}
+
+function measureWindow(start: Sim, rate: number) {
   let sim = start;
-  for (let i = 0; i < 20; i++)
-    sim = step(sim, rate, i === 0 && command ? [command] : []);
   const prior = backlog(sim.snapshot);
   let completed = 0;
   let dropped = 0;
-  for (let i = 0; i < 100; i++) {
+  for (let i = 0; i < MEASURE_TICKS; i++) {
     sim = step(sim, rate);
     completed += sim.snapshot.completedRps;
     dropped += sim.snapshot.droppedRps;
   }
   const stats: WindowStats = {
-    completedRps: completed / 100,
-    droppedRps: dropped / 100,
+    completedRps: completed / MEASURE_TICKS,
+    droppedRps: dropped / MEASURE_TICKS,
     errorPct: completed + dropped ? (100 * dropped) / (completed + dropped) : 0,
     backlogDelta: backlog(sim.snapshot) - prior,
   };
   return { sim, stats };
 }
 
+function measure(start: Sim, rate: number, command?: Command) {
+  let sim = start;
+  for (let i = 0; i < MIN_WARMUP; i++)
+    sim = step(sim, rate, i === 0 && command ? [command] : []);
+  return measureWindow(sim, rate);
+}
+
 export function compare(sim: Sim, patch: Patch): Comparison {
   const rate = sim.snapshot.inputRps;
+  let base = structuredClone(sim);
+  let cand = structuredClone(sim);
+  for (let i = 0; i < MAX_WARMUP; i++) {
+    const nextBase = step(base, rate);
+    const nextCand = step(cand, rate, i === 0 ? [patch] : []);
+    const done =
+      i + 1 >= MIN_WARMUP &&
+      settled(base.snapshot, nextBase.snapshot) &&
+      settled(cand.snapshot, nextCand.snapshot);
+    base = nextBase;
+    cand = nextCand;
+    if (done) break;
+  }
   return {
-    baseline: measure(structuredClone(sim), rate).stats,
-    candidate: measure(structuredClone(sim), rate, patch).stats,
+    baseline: measureWindow(base, rate).stats,
+    candidate: measureWindow(cand, rate).stats,
   };
 }
 
-export function findLimit(graph: Graph, cacheId: string): Limits {
+export function assessComparison({
+  baseline,
+  candidate,
+}: Comparison): ComparisonAssessment {
+  const baselineOverloaded =
+    baseline.droppedRps > tolerance || baseline.backlogDelta > tolerance;
+  const accumulating = candidate.backlogDelta > tolerance;
+  const dropping = candidate.droppedRps > tolerance;
+  const draining = !dropping && candidate.backlogDelta < -tolerance;
+  const sustainable = !dropping && !accumulating;
+  const recovered = baselineOverloaded && sustainable && !draining;
+  const improved =
+    baselineOverloaded &&
+    (candidate.droppedRps < baseline.droppedRps - tolerance ||
+      (baseline.droppedRps <= tolerance &&
+        candidate.backlogDelta < baseline.backlogDelta - tolerance));
+
+  let status: RecoveryStatus;
+  if (!baselineOverloaded) {
+    status = sustainable
+      ? "healthy"
+      : accumulating
+        ? "accumulating"
+        : "unimproved";
+  } else if (recovered) {
+    status = "recovered";
+  } else if (draining) {
+    status = "draining";
+  } else if (accumulating && !dropping) {
+    status = "accumulating";
+  } else if (improved) {
+    status = "partial";
+  } else {
+    status = "unimproved";
+  }
+  return {
+    status,
+    sustainable,
+    recovered,
+    draining,
+    accumulating,
+    baselineOverloaded,
+  };
+}
+
+export function probeConfig(source: Graph): ProbeConfig {
+  if (source.domain !== "queues") return { step: 50, max: 3000 };
+  const { graph, blockers } = interpret(source);
+  if (blockers.length) return { step: 1, max: 60 };
+  const outCount = new Map(graph.nodes.map((n) => [n.id, 0]));
+  for (const e of graph.edges) outCount.set(e.from, (outCount.get(e.from) ?? 0) + 1);
+  let terminalCap = 0;
+  for (const n of graph.nodes) {
+    if (n.kind === "client" || n.capacity === 0) continue;
+    if (outCount.get(n.id) === 0) terminalCap += n.capacity!;
+    else if (n.kind === "cache") terminalCap += n.capacity! * n.hitRate!;
+  }
+  if (terminalCap <= 120)
+    return { step: 1, max: Math.max(60, Math.ceil(terminalCap) + 10) };
+  if (terminalCap <= 600)
+    return { step: 5, max: Math.ceil(terminalCap / 5) * 5 + 25 };
+  if (terminalCap <= 3000)
+    return { step: 25, max: Math.min(3000, Math.ceil(terminalCap / 25) * 25 + 50) };
+  return { step: 50, max: 3000 };
+}
+
+export function findLimit(graph: Graph, cacheId = ""): Limits {
   const initial = createSimulation(graph);
+  const { step: increment, max } = probeConfig(initial.graph);
   const limits: Limits = {
     maxPassingRps: null,
     firstFailingRps: null,
     demoRps: null,
   };
   const passing: number[] = [];
-  for (let rate = 50; rate <= 3000; rate += 50) {
+  for (let rate = increment; rate <= max; rate += increment) {
     const { stats } = measure(initial, rate);
     if (stats.droppedRps > tolerance || stats.backlogDelta > tolerance) {
       limits.firstFailingRps = rate;
@@ -252,12 +440,68 @@ export function findLimit(graph: Graph, cacheId: string): Limits {
     limits.maxPassingRps = rate;
     passing.push(rate);
   }
+  if (!limits.maxPassingRps) return limits;
+
+  const target = Math.max(
+    increment,
+    Math.floor((limits.maxPassingRps * 0.875) / increment) * increment,
+  );
+  passing.sort((a, b) => Math.abs(a - target) - Math.abs(b - target) || a - b);
+
+  if (initial.graph.domain === "queues") {
+    const explicit = cacheId
+      ? initial.graph.nodes.find((n) => n.id === cacheId && n.kind !== "client")
+      : undefined;
+    if (explicit?.kind === "cache" && !explicit.bypassOnFailure) return limits;
+    const byId = new Map(initial.graph.nodes.map((n) => [n.id, n]));
+    const behindLb = new Set(
+      initial.graph.edges
+        .filter((e) => byId.get(e.from)?.kind === "lb")
+        .map((e) => e.to),
+    );
+    const candidates = explicit
+      ? [explicit]
+      : initial.graph.nodes
+          .filter(
+            (n) =>
+              n.kind !== "client" &&
+              n.kind !== "lb" &&
+              !isWaitingStage(n, initial.graph),
+          )
+          .sort(
+            (a, b) =>
+              Number(behindLb.has(b.id)) - Number(behindLb.has(a.id)) ||
+              b.capacity! - a.capacity!,
+          );
+    const killTarget =
+      candidates[0] ?? initial.graph.nodes.find((n) => n.kind !== "client");
+    if (!killTarget) return limits;
+    for (const rate of passing) {
+      const { sim, stats: outage } = measure(initial, rate, {
+        action: "kill_node",
+        target: killTarget.id,
+      });
+      if (outage.droppedRps <= tolerance && outage.backlogDelta <= tolerance)
+        continue;
+      const { stats: recovered } = measure(sim, rate, {
+        action: "revive_node",
+        target: killTarget.id,
+      });
+      if (
+        recovered.droppedRps <= tolerance &&
+        recovered.backlogDelta <= tolerance
+      ) {
+        limits.demoRps = rate;
+        break;
+      }
+    }
+    return limits;
+  }
+
   const cache = initial.graph.nodes.find(
     (n) => n.id === cacheId && n.kind === "cache",
   );
-  if (!cache?.bypassOnFailure || !limits.maxPassingRps) return limits;
-  const target = Math.floor((limits.maxPassingRps * 0.875) / 50) * 50;
-  passing.sort((a, b) => Math.abs(a - target) - Math.abs(b - target) || a - b);
+  if (!cache?.bypassOnFailure) return limits;
   for (const rate of passing) {
     const { sim } = measure(initial, rate, {
       action: "kill_node",

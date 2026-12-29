@@ -9,11 +9,27 @@ export type Kind =
   | "pivot"
   | "bob"
   | "object";
+export type Role =
+  | "crowd"
+  | "line"
+  | "waiting"
+  | "desk"
+  | "checkout"
+  | "users"
+  | "gateway"
+  | "balancer"
+  | "service"
+  | "cache"
+  | "database"
+  | "queue"
+  | "external";
+export type Rotation = 0 | 90 | 180 | 270;
 export type Box = { x: number; y: number; w: number; h: number };
 export type Component = {
   id: string;
   label: string;
   kind: Kind;
+  role?: Role;
   box: Box;
   capacity?: number;
   buffer?: number;
@@ -89,7 +105,10 @@ export type Diagnosis = {
 export type Result<T> = {
   data: T;
   warnings: string[];
+  rotation?: Rotation;
   model: string;
   elapsedMs: number;
   promptTokens?: number;
+  outputTokens?: number;
+  thoughtTokens?: number;
 };

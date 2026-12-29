@@ -1,4 +1,8 @@
 import type { Component, Graph, Review, Route } from "../../shared/types";
+import { resolveRole } from "../../shared/roles";
+
+export const MAX_CAPACITY = 100_000;
+export const MAX_BUFFER = 100_000;
 
 const systemRates = {
   client: 0,
@@ -10,13 +14,34 @@ const systemRates = {
   external: 400,
 };
 
-function resolve(node: Component, everyday: boolean): Component {
+export function isWaitingStage(node: Component, graph: Graph): boolean {
+  if (graph.domain !== "queues" || node.kind !== "queue") return false;
+  if (!graph.edges.some((e) => e.from === node.id)) return false;
+  const role = resolveRole(node, "queues");
+  return role === "line" || role === "waiting";
+}
+
+function resolve(
+  node: Component,
+  graph: Graph,
+  waitingIds: Set<string>,
+  fedByWaiting: Set<string>,
+): Component {
+  const everyday = graph.domain === "queues";
   const n = { ...node, box: { ...node.box } };
   if (n.kind === "client") return { ...n, capacity: 0, buffer: 0 };
   if (n.kind === "pivot" || n.kind === "bob" || n.kind === "object") return n;
   if (everyday) {
-    n.capacity ??= n.kind === "lb" ? 1000 : 6;
-    n.buffer ??= n.kind === "lb" || n.kind === "cache" ? 0 : 20;
+    if (waitingIds.has(n.id)) {
+      n.capacity = 0;
+      n.buffer ??= 20;
+    } else {
+      n.capacity ??= n.kind === "lb" ? 1000 : 6;
+      n.buffer ??=
+        n.kind === "lb" || n.kind === "cache" || fedByWaiting.has(n.id)
+          ? 0
+          : 20;
+    }
   } else {
     n.capacity ??= systemRates[n.kind];
     n.buffer ??= n.kind === "queue" ? 500 : n.kind === "db" ? 60 : 0;
@@ -31,6 +56,8 @@ type Plan = {
   order: string[];
   clientCount: number;
   outgoing: Map<string, number[]>;
+  incoming: Map<string, string[]>;
+  waiting: Set<string>;
   aside: Map<string, Lookup>;
   shares: Map<string, Lookup[]>;
 };
@@ -40,9 +67,18 @@ const plans = new WeakMap<Graph, Plan>();
 
 export function interpret(source: Graph): Review {
   const everyday = source.domain === "queues";
+  const waitingIds = new Set(
+    source.nodes.filter((n) => isWaitingStage(n, source)).map((n) => n.id),
+  );
+  const fedByWaiting = new Set<string>();
+  for (const e of source.edges) {
+    if (waitingIds.has(e.from)) fedByWaiting.add(e.to);
+  }
   const graph = {
     ...source,
-    nodes: source.nodes.map((n) => resolve(n, everyday)),
+    nodes: source.nodes.map((n) =>
+      resolve(n, source, waitingIds, fedByWaiting),
+    ),
     edges: source.edges.map((e) => ({ ...e })),
   };
   const { nodes, edges } = graph;
@@ -52,7 +88,12 @@ export function interpret(source: Graph): Review {
   const result = { graph, blockers, warnings, routes };
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const clientCount = nodes.filter((n) => n.kind === "client").length;
-  if (!clientCount) blockers.push("Mark a starting node as a client.");
+  if (!clientCount)
+    blockers.push(
+      everyday
+        ? "Mark the arriving crowd as a client so people have a starting point."
+        : "Mark a starting node as a client so traffic has an entry point.",
+    );
   if (byId.size !== nodes.length || byId.has("")) {
     blockers.push("Each node needs a unique ID.");
     return result;
@@ -65,12 +106,18 @@ export function interpret(source: Graph): Review {
     incoming.set(n.id, []);
     if (!(n.kind in systemRates)) {
       blockers.push("Choose a service type for " + n.label + ".");
+    } else if (waitingIds.has(n.id)) {
+      if (!Number.isFinite(n.buffer) || n.buffer! < 0 || n.buffer! > MAX_BUFFER) {
+        blockers.push("Check waiting room capacity for " + n.label + ".");
+      }
     } else if (
       n.kind !== "client" &&
       (!Number.isFinite(n.capacity) ||
         !(n.capacity! > 0) ||
+        n.capacity! > MAX_CAPACITY ||
         !Number.isFinite(n.buffer) ||
-        n.buffer! < 0)
+        n.buffer! < 0 ||
+        n.buffer! > MAX_BUFFER)
     ) {
       blockers.push("Check capacity and buffer for " + n.label + ".");
     }
@@ -99,9 +146,13 @@ export function interpret(source: Graph): Review {
     const out = outgoing.get(n.id)!;
     const parents = incoming.get(n.id)!;
     if (n.kind === "client" && parents.length)
-      blockers.push("Remove incoming arrows to " + n.label + ".");
+      blockers.push(
+        everyday
+          ? `${n.label} is marked as a starting crowd, so it cannot have incoming arrows.`
+          : `Remove incoming arrows to ${n.label} (a client is a starting source).`,
+      );
     if (n.kind !== "client" && !parents.length)
-      blockers.push("Connect an input to " + n.label + ".");
+      blockers.push("Connect an incoming arrow to " + n.label + ".");
     if (n.kind === "db" && out.length)
       blockers.push("End the read path at " + n.label + ".");
     if (!out.length) {
@@ -112,7 +163,7 @@ export function interpret(source: Graph): Review {
         n.kind === "lb" ||
         (n.kind === "queue" && !everyday)
       ) {
-        blockers.push("Add an output to " + n.label + ".");
+        blockers.push("Add an outgoing arrow from " + n.label + ".");
       }
     }
     if (n.kind === "api" && out.length === 2) {
@@ -139,9 +190,7 @@ export function interpret(source: Graph): Review {
     }
     if (out.length > 1 && n.kind !== "lb") {
       blockers.push(
-        "Use a balancer for parallel outputs from " +
-          n.label +
-          " or keep one arrow.",
+        `${n.label} splits to ${out.length} destinations. Change its type to lb (gateway/balancer) or keep one arrow.`,
       );
     }
   }
@@ -161,7 +210,11 @@ export function interpret(source: Graph): Review {
         group.some((l) => target(l.db).id !== db)
       ) {
         blockers.push(
-          "Route all lookups through " + n.label + " to the same database.",
+          "Every service using " +
+            n.label +
+            " in cache-aside mode must also connect to " +
+            byId.get(db)!.label +
+            ".",
         );
       }
       if (n.buffer !== 0)
@@ -187,6 +240,10 @@ export function interpret(source: Graph): Review {
     warnings.push(
       "Cache-aside assumes reads. Only misses need database service.",
     );
+  if (waitingIds.size)
+    warnings.push(
+      "Waiting stages hold finite waiting room; downstream desks set service throughput.",
+    );
 
   const degree = new Map(nodes.map((n) => [n.id, 0]));
   for (const out of successors.values()) {
@@ -201,9 +258,18 @@ export function interpret(source: Graph): Review {
     }
   }
   if (order.length !== nodes.length)
-    blockers.push("Reverse or remove an arrow to break the loop.");
+    blockers.push("Reverse or remove a return arrow to break the loop.");
   if (!blockers.length)
-    plans.set(graph, { byId, order, clientCount, outgoing, aside, shares });
+    plans.set(graph, {
+      byId,
+      order,
+      clientCount,
+      outgoing,
+      incoming,
+      waiting: waitingIds,
+      aside,
+      shares,
+    });
   return result;
 }
 

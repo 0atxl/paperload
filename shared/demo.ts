@@ -51,10 +51,10 @@ export const cafe: Graph = {
   domain: "queues",
   title: "Corner café",
   nodes: [
-    node("c", "Guests", "client", 165, 500, 156),
-    node("l", "Host", "lb", 480, 500, 150),
-    node("a", "Till 1", "queue", 790, 260, 156),
-    node("b", "Till 2", "queue", 790, 740, 156),
+    { ...node("c", "Guests", "client", 165, 500, 156), role: "crowd" },
+    { ...node("l", "Host", "lb", 480, 500, 150), role: "balancer" },
+    { ...node("a", "Till 1", "queue", 790, 260, 156), role: "checkout" },
+    { ...node("b", "Till 2", "queue", 790, 740, 156), role: "checkout" },
   ],
   edges: arrows("cl", "la", "lb"),
 };

@@ -38,8 +38,25 @@ async function post<T>(
   return response.json() as Promise<Result<T>>;
 }
 
-export function extract(image: Blob, signal?: AbortSignal) {
-  return post<Graph>("extract", image, "image/jpeg", signal);
+export async function extract(image: Blob, signal?: AbortSignal) {
+  // Leave five seconds beyond the Worker budget for network and response handling.
+  const deadline = new AbortController();
+  const timer = setTimeout(() => deadline.abort(), 65_000);
+  try {
+    const combined = signal
+      ? AbortSignal.any([signal, deadline.signal])
+      : deadline.signal;
+    return await post<Graph>("extract", image, "image/jpeg", combined);
+  } catch (err) {
+    if (deadline.signal.aborted && !signal?.aborted)
+      throw new GemmaError(
+        "timeout",
+        "Recognition took too long. Retry or open an example.",
+      );
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export async function diagnose(
@@ -47,26 +64,48 @@ export async function diagnose(
   signal?: AbortSignal,
   followup?: { question: string; photo?: string },
 ) {
-  const result = await post<Diagnosis>(
-    "diagnose",
-    JSON.stringify({ ...input, ...followup }),
-    "application/json",
-    signal,
-  );
-  const patch = result.data.patch;
-  if (
-    patch &&
-    !input.allowed.some(
-      (p) =>
-        p.action === patch.action &&
-        p.target === patch.target &&
-        (p.action !== "scale_node" ||
-          (patch.action === "scale_node" && p.factor === patch.factor)),
-    )
-  )
-    throw new GemmaError(
-      "bad_patch",
-      "Unsupported suggestion. Nothing was applied.",
+  // Leave five seconds beyond the 45s Worker budget for network and response handling.
+  const deadline = new AbortController();
+  const timer = setTimeout(() => deadline.abort(), 50_000);
+  try {
+    const combined = signal
+      ? AbortSignal.any([signal, deadline.signal])
+      : deadline.signal;
+    const result = await post<Diagnosis>(
+      "diagnose",
+      JSON.stringify({ ...input, ...followup }),
+      "application/json",
+      combined,
     );
-  return result;
+    const patch = result.data.patch;
+    if (followup && patch !== null)
+      throw new GemmaError(
+        "bad_patch",
+        "Unsupported suggestion. Nothing was applied.",
+      );
+    if (
+      patch &&
+      !input.allowed.some(
+        (p) =>
+          p.action === patch.action &&
+          p.target === patch.target &&
+          (p.action !== "scale_node" ||
+            (patch.action === "scale_node" && p.factor === patch.factor)),
+      )
+    )
+      throw new GemmaError(
+        "bad_patch",
+        "Unsupported suggestion. Nothing was applied.",
+      );
+    return result;
+  } catch (err) {
+    if (deadline.signal.aborted && !signal?.aborted)
+      throw new GemmaError(
+        "timeout",
+        "Diagnosis took too long. Please retry.",
+      );
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
 }
