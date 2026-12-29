@@ -34,7 +34,6 @@
 .pl-awake .pl-trace,
 .pl-awake .pl-cross {
   animation: pl-draw 0.45s ease-out both;
-  stroke-dasharray: 1;
 }
 .pl-awake .pl-cross {
   animation-duration: 0.23s;
@@ -72,9 +71,11 @@
 }
 @keyframes pl-draw {
   from {
+    stroke-dasharray: 1;
     stroke-dashoffset: 1;
   }
   to {
+    stroke-dasharray: 1;
     stroke-dashoffset: 0;
   }
 }

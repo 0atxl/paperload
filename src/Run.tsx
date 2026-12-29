@@ -37,6 +37,7 @@ type RunProps = {
 };
 
 function Explain({
+  ceiling,
   thumbnail,
   input,
   sim,
@@ -44,6 +45,7 @@ function Explain({
   close,
   ask,
 }: {
+  ceiling?: number | null;
   input: DiagnosisInput;
   thumbnail?: string;
   sim?: Sim;
@@ -118,6 +120,13 @@ function Explain({
             </p>
           )}
         </>
+      )}
+      {ceiling != null && !ask && (
+        <small>
+          Original design passed {ceiling} RPS
+          {ceiling === 3000 ? " (test ceiling)" : ""} · 50 RPS steps · 10 s
+          measured after 2 s warm-up
+        </small>
       )}
       {!!input.allowed.length && (
         <>
@@ -380,6 +389,7 @@ export function Run({
       )}
       {panel && (
         <Explain
+          ceiling={ceiling}
           thumbnail={thumbnail}
           input={panel.input}
           ask={panel.ask}

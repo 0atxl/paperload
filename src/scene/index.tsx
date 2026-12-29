@@ -54,6 +54,7 @@ function FlowArrow({
   countLimit: number;
 }) {
   const { main, echo, mid, t, rotate, span } = arrow(start, end, bypass);
+  const large = start.w >= 220 && end.w >= 220;
   const color = bypass ? red : blue;
   const flowing = rate !== undefined && rate > 0.00001;
   const ratio = Math.min(1, (rate || 0) / (input || 1));
@@ -115,7 +116,10 @@ function FlowArrow({
         <g pointerEvents="none">
           {Array.from({ length: sampleCount }, (_, i) => (
             <g className="pl-mail" key={i}>
-              <Letter color={color} size={Math.min(1.05, span / 35)} />
+              <Letter
+                color={color}
+                size={Math.min(large ? 1.65 : 1.05, span / 35)}
+              />
               <animateMotion
                 path={main}
                 dur={`${duration}s`}
@@ -127,11 +131,11 @@ function FlowArrow({
           {span > 43 && (
             <text
               className="pl-halo"
-              x={mid.x}
-              y={mid.y - 15}
+              x={mid.x + (large ? 58 : 0)}
+              y={mid.y - (large ? 5 : 15)}
               fill={color}
               textAnchor="middle"
-              fontSize="14"
+              fontSize={large ? 24 : 14}
             >
               {Number(rate.toFixed(1))}
               {unit}

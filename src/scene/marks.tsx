@@ -97,13 +97,14 @@ export function NodeInk({
     stats.incomingRps > 0.8 * stats.capacity;
   const dropping = !!stats && !off && stats.droppedRps > 0.00001;
   const color = off || dropping ? red : blue;
-  const size = Math.min(h / 68, w / 96, 1.14);
+  const large = w >= 220 && h >= 120;
+  const size = Math.min(h / 68, w / 96, large ? 1.9 : 1.14);
   const capacity = node.buffer ?? (node.kind === "queue" ? 500 : 60);
   const queued = stats?.queued ?? 0;
   const label = node.label.trim() || node.kind;
   const small = h < 32 || w < 44;
   const fontSize = Math.min(
-    19,
+    large ? 34 : 19,
     Math.max(
       small ? 11 : 8,
       Math.min(h * 0.32, (w - 8) / (0.56 * label.length)),
@@ -163,11 +164,11 @@ export function NodeInk({
         </text>
         {!off && stats && node.kind === "cache" && rect.y > 22 && (
           <text
-            y={-y - 12}
+            y={-y - (large ? 18 : 12)}
             textAnchor="middle"
             className="pl-halo"
             fill={blue}
-            fontSize="13"
+            fontSize={large ? 23 : 13}
           >
             {Number(hits.toFixed(1))} hits{unit}
           </text>
@@ -236,7 +237,7 @@ export function NodeInk({
               textAnchor={nearRight ? "end" : "middle"}
               y={-y - (nearRight ? 15 : 8)}
               fill={red}
-              fontSize="13"
+              fontSize={large ? 23 : 13}
             >
               {Number(queued.toFixed(1))}/{capacity}
             </text>
@@ -251,7 +252,7 @@ export function NodeInk({
               y="21"
               textAnchor="middle"
               className="pl-halo"
-              fontSize="13"
+              fontSize={large ? 23 : 13}
               fill={red}
             >
               −{Number(stats.droppedRps.toFixed(1))}
