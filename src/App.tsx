@@ -20,6 +20,7 @@ import {
   type Page,
 } from "./notebook";
 import { Notebook } from "./Workspace";
+import { FreeSketch, type Drawing } from "./FreeSketch";
 import { NotebookPage, pages } from "./presentation/Landing";
 import { PageTurn } from "./presentation/PageTurn";
 import { Blot } from "./presentation/creature";
@@ -62,6 +63,11 @@ function Reading({ preview, started }: { preview?: string; started: number }) {
 
 export default function App() {
   const [page, setPage] = useState<Page>();
+  const [sketching, setSketching] = useState(false);
+  const [drawing, setDrawing] = useState<Drawing>(() => ({
+    portrait: matchMedia("(orientation: portrait)").matches,
+    strokes: [],
+  }));
   const [sessionId, setSessionId] = useState(0);
   const [sheet, turn] = useState(0);
   const [modal, setModal] = useState<"upload" | "help" | "examples">();
@@ -107,6 +113,7 @@ export default function App() {
   }
   function open(p: Page) {
     close();
+    setSketching(false);
     clearGemmaReaction();
     setSessionId((n) => n + 1);
     setPage(p);
@@ -175,12 +182,12 @@ export default function App() {
   }
   const view = page
     ? "notebook:" + sessionId + ":" + page.graph.title
-    : "page:" + sheet;
+    : sketching ? "sketch" : "page:" + sheet;
   return (
     <div
-      className={"nb-desk" + (page ? " in-notebook" : "")}
+      className={"nb-desk" + (page || sketching ? " in-notebook" : "")}
       onDragOver={(e) => {
-        if (page || ![...e.dataTransfer.types].includes("Files")) return;
+        if (page || sketching || ![...e.dataTransfer.types].includes("Files")) return;
         e.preventDefault();
         setDropping(true);
       }}
@@ -191,13 +198,13 @@ export default function App() {
         e.preventDefault();
         setDropping(false);
         const file = e.dataTransfer.files[0];
-        if (page || busy || !file) return;
+        if (page || sketching || busy || !file) return;
         setError("");
         setPendingDrop(file);
         setModal("upload");
       }}
     >
-      <PageTurn id={view} order={page ? 10 : sheet} className="nb-sheet">
+      <PageTurn id={view} order={page ? 10 : sketching ? 9 : sheet} className="nb-sheet">
         {page ? (
           <Notebook
             key={sessionId}
@@ -208,12 +215,15 @@ export default function App() {
             }}
             help={() => setModal("help")}
           />
+        ) : sketching ? (
+          <FreeSketch drawing={drawing} update={setDrawing} home={() => setSketching(false)} read={read} />
         ) : (
           <NotebookPage
             index={sheet}
             go={turn}
             open={open}
             upload={() => setModal("upload")}
+            sketch={() => setSketching(true)}
             help={() => setModal("help")}
             more={() => setModal("examples")}
             dropping={dropping}
@@ -234,9 +244,11 @@ export default function App() {
           </button>
           {modal === "upload" ? (
             <>
-              <h2>{busy ? "Reading your sketch" : "Clip a sketch to the page"}</h2>
+              <h2>{busy ? "Reading your sketch" : sketching ? "Try your sketch again" : "Clip a sketch to the page"}</h2>
               {busy ? (
                 <Reading preview={preview} started={started} />
+              ) : sketching ? (
+                <p>Your drawing is still here. Return to the canvas to edit it or try again.</p>
               ) : (
                 <>
                   <p>
@@ -275,13 +287,13 @@ export default function App() {
                   {error}
                 </p>
               )}
-              {error && preview && (
+              {error && preview && !sketching && (
                 <button onClick={() => input.current?.click()}>
                   Try another photo <ArrowRight />
                 </button>
               )}
-              <button onClick={busy ? close : () => setModal("examples")}>
-                {busy ? "Cancel" : "Try an example instead"} <ArrowRight />
+              <button onClick={busy || sketching ? close : () => setModal("examples")}>
+                {busy ? "Cancel" : sketching ? "Back to drawing" : "Try an example instead"} <ArrowRight />
               </button>
             </>
           ) : modal === "examples" ? (
@@ -336,7 +348,7 @@ export default function App() {
         </section>
       </dialog>
       <span className="pl-sr" aria-live="polite">
-        {page ? "" : `Page ${sheet + 1} of ${pages.length}: ${pages[sheet]!.title}`}
+        {page ? "" : sketching ? "Free sketch" : `Page ${sheet + 1} of ${pages.length}: ${pages[sheet]!.title}`}
       </span>
     </div>
   );

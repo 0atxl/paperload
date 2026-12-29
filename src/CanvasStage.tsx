@@ -113,7 +113,7 @@ export function CanvasStage({
   function start(e: PointerEvent<HTMLDivElement>) {
     const target = e.target as Element;
     if (target.closest(".canvas-tools") || points.current.size >= 2) return;
-    if (e.button !== 1 && (e.button !== 0 || target.closest('[role="button"]')))
+    if (e.button !== 1 && (e.button !== 0 || target.closest('[role="button"], [data-drawing]')))
       return;
     e.preventDefault();
     e.stopPropagation();

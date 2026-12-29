@@ -1803,3 +1803,97 @@ textarea {
     translate: -1px 1px;
   }
 }
+
+/* Free sketch shares the notebook's paper and canvas navigation. */
+.nb-sketch {
+  color: var(--ink);
+}
+.drawing-page .stage {
+  inset: 90px 4% 100px 5%;
+}
+.drawing-page canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  outline: 1px solid var(--pencil);
+  box-shadow: 1px 3px 9px #46351919;
+  touch-action: none;
+}
+.drawing-page canvas[data-drawing] {
+  cursor: crosshair;
+}
+.drawing-page footer {
+  bottom: 18px;
+  gap: 5px;
+  text-align: center;
+}
+.drawing-page .deskTop > button:first-child {
+  color: var(--ink);
+  font: 650 1.15rem var(--hand-font);
+}
+@media (max-width: 980px) {
+  .nb-head .nb-quiet span {
+    display: none;
+  }
+  .nb-head {
+    column-gap: 6px;
+  }
+  .nb-tabs button {
+    padding-inline: 6px;
+  }
+  .drawing-page .deskTop {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .drawing-page .drawing-tools {
+    order: 3;
+    margin: auto;
+  }
+  .drawing-page .stage {
+    inset: 124px 12px 94px;
+  }
+}
+@media (max-width: 720px) {
+  .nb-head .nb-quiet:last-child {
+    margin-left: 0;
+  }
+  .drawing-page .deskTop > button:not(.logo):has(svg) {
+    font-size: 14px;
+    padding: 8px;
+    gap: 5px;
+  }
+  .drawing-page .drawing-tools {
+    flex-basis: 100%;
+    justify-content: center;
+  }
+  .drawing-page .drawing-tools button {
+    min-width: 42px;
+    min-height: 36px;
+  }
+  .drawing-page footer {
+    bottom: 10px;
+  }
+}
+@media (max-width: 370px) {
+  .nb-head .nb-quiet {
+    padding-inline: 6px;
+    gap: 4px;
+    font-size: 13px;
+  }
+  .nb-tabs button {
+    padding-inline: 3px;
+  }
+  .drawing-page .deskTop > button:not(.logo):has(svg) {
+    font-size: 12px;
+  }
+}
+@media (max-height: 540px) {
+  .drawing-page .stage {
+    top: 96px;
+    bottom: 52px;
+    padding-bottom: 0;
+  }
+  .drawing-page footer {
+    bottom: 4px;
+  }
+}

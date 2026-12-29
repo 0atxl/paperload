@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Paperclip, HelpCircle, BookOpen } from "lucide-react";
+import { Paperclip, HelpCircle, BookOpen, Pencil } from "lucide-react";
 import type { Command, Graph, Sim } from "../../shared/types";
 import { Scene, type SceneNote } from "../scene";
 import { createSimulation, findLimit, probeConfig, step } from "../sim";
@@ -413,6 +413,7 @@ export function NotebookPage({
   go,
   open,
   upload,
+  sketch,
   help,
   more,
   dropping,
@@ -421,6 +422,7 @@ export function NotebookPage({
   go: (i: number) => void;
   open: (p: Page) => void;
   upload: () => void;
+  sketch: () => void;
   help: () => void;
   more: () => void;
   dropping: boolean;
@@ -457,6 +459,10 @@ export function NotebookPage({
             more
           </button>
         </nav>
+        <button className="nb-quiet nb-sketch" onClick={sketch}>
+          <Pencil aria-hidden="true" />
+          Free sketch
+        </button>
         <button className="nb-quiet" aria-label="How it works" onClick={help}>
           <HelpCircle aria-hidden="true" />
           <span>How it works</span>
