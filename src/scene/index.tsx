@@ -429,11 +429,8 @@ export function Scene({
   const connectStart = connecting && layout.get(connecting);
 
   function local(e: { clientX: number; clientY: number }) {
-    const bounds = svg.current!.getBoundingClientRect();
-    return {
-      x: ((e.clientX - bounds.left) * 1000) / bounds.width,
-      y: ((e.clientY - bounds.top) * height) / bounds.height,
-    };
+    const inverse = svg.current!.getScreenCTM()!.inverse();
+    return new DOMPoint(e.clientX, e.clientY).matrixTransform(inverse);
   }
 
   function swingTo(e: PointerEvent, phase: "drag" | "release") {
@@ -479,15 +476,17 @@ export function Scene({
     if (connecting) setPointer(local(e));
     const origin = drag.current;
     if (!origin || !e.isPrimary) return;
-    const bounds = e.currentTarget.getBoundingClientRect();
     const dx = e.clientX - origin.x,
       dy = e.clientY - origin.y;
     if (Math.hypot(dx, dy) <= 4 && !origin.moved) return;
     origin.moved = true;
+    const delta = new DOMPoint(dx, dy, 0, 0).matrixTransform(
+      e.currentTarget.getScreenCTM()!.inverse(),
+    );
     origin.last = shift(
       origin.box,
-      (dx * 1000) / bounds.width,
-      (dy * 1000) / bounds.height,
+      delta.x,
+      (delta.y * 1000) / height,
     );
     setPreview({ id: origin.id, box: origin.last });
   }

@@ -23,6 +23,7 @@ import {
   Wand2,
 } from "lucide-react";
 import { Logo } from "./App";
+import { CanvasStage, fitView } from "./CanvasStage";
 import { Scene } from "./scene";
 import { findLimit, interpret, isWaitingStage } from "./sim";
 import { extract } from "./ai";
@@ -266,7 +267,7 @@ function suggestFix(g: Graph, check: Review | null): ProposedFix | null {
 }
 
 // Keep the settings slip beside the shape. Narrow pages use the space above or below it.
-function useEditorPosition(box?: Box) {
+function useEditorPosition(view: typeof fitView, box?: Box) {
   const frame = useRef<HTMLDivElement>(null);
   const editor = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
@@ -274,7 +275,6 @@ function useEditorPosition(box?: Box) {
     const slip = editor.current;
     const desk = slip?.offsetParent;
     if (!box || !drawing || !slip || !desk) return;
-    const stage = drawing.parentElement!;
     const position = () => {
       const bounds = desk.getBoundingClientRect();
       const page = drawing.getBoundingClientRect();
@@ -296,12 +296,8 @@ function useEditorPosition(box?: Box) {
     position();
     const resize = new ResizeObserver(position);
     for (const el of [drawing, slip, desk]) resize.observe(el);
-    stage.addEventListener("scroll", position);
-    return () => {
-      resize.disconnect();
-      stage.removeEventListener("scroll", position);
-    };
-  }, [box]);
+    return () => resize.disconnect();
+  }, [box, view]);
   return { frame, editor };
 }
 
@@ -495,7 +491,9 @@ export function Notebook({
 
   const node = (check?.graph ?? g).nodes.find((n) => n.id === selected);
   const nodeIsWaiting = !!node && isWaitingStage(node, g);
+  const [view, setView] = useState(fitView);
   const { frame, editor } = useEditorPosition(
+    view,
     !run && !connect ? node?.box : undefined,
   );
   const update = (id: string, fields: Partial<Component>) =>
@@ -575,18 +573,9 @@ export function Notebook({
 
   const photoUrl = photo ? photoSrc : undefined;
   const stage = (content: ReactNode) => (
-    <div className="stage">
-      <div
-        ref={frame}
-        className={aspect < 2 ? "frame fit" : "frame"}
-        style={{
-          aspectRatio: aspect,
-          width: "min(100%, " + aspect * 100 + "cqh)",
-        }}
-      >
-        {content}
-      </div>
-    </div>
+    <CanvasStage aspect={aspect} frame={frame} view={view} setView={setView}>
+      {content}
+    </CanvasStage>
   );
 
   const selectedEdge = edge !== undefined ? g.edges[edge] : undefined;

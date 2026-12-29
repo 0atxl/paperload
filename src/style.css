@@ -956,6 +956,31 @@ small {
   display: grid;
   place-items: center;
   container-type: size;
+  overflow: clip;
+  touch-action: none;
+  cursor: grab;
+}
+.stage.panning {
+  cursor: grabbing;
+}
+.desk .canvas-tools {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  gap: 0;
+  padding: 2px;
+  cursor: default;
+  font-variant-numeric: tabular-nums;
+}
+.desk .panel.canvas-tools button {
+  padding: 7px;
+  min-width: 34px;
+  min-height: 34px;
+  font-size: 13px;
+  gap: 5px;
+}
+.desk .panel.canvas-tools button:nth-child(2) {
+  min-width: 74px;
 }
 .frame {
   position: relative;
@@ -1375,16 +1400,7 @@ input:not([type="range"], [type="checkbox"]) {
   }
   .stage {
     inset: 120px 8px 190px;
-    overflow: auto;
-    place-items: center start;
-  }
-  .stage .frame {
-    min-width: min(610px, 160vw);
-  }
-  .photodesk .frame,
-  .stage .frame.fit {
-    min-width: 0;
-    margin: auto;
+    padding-bottom: 46px;
   }
   .desk .diagnosis,
   .desk .editor {
@@ -1612,7 +1628,6 @@ textarea {
 }
 .desk .diagnosis {
   rotate: 0.45deg;
-  max-height: min(72%, calc(100% - 200px));
   overflow: auto;
 }
 /* Sits between the metrics strip and the run hint instead of centering over them. */
