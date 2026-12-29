@@ -5,68 +5,252 @@
   -webkit-tap-highlight-color: transparent;
   font-family: inherit;
   font-variant-numeric: tabular-nums;
+  overflow: visible;
 }
 .pl-ink .pl-node {
   touch-action: none;
   cursor: pointer;
 }
+.pl-ink .pl-grab {
+  cursor: grab;
+}
+.pl-ink .pl-grab:active {
+  cursor: grabbing;
+}
 .pl-ink [role="button"] {
   outline: none;
   cursor: pointer;
 }
-.pl-ink .pl-node:hover .pl-focus,
-.pl-ink .pl-node:focus-visible .pl-focus {
-  stroke: #527ee1;
-  fill: #648fff18;
-  stroke-width: 2;
+.pl-ink .pl-label {
+  font-family: var(--hand-font);
+  font-weight: 560;
+  letter-spacing: 0.005em;
+}
+.pl-ink .pl-halo {
+  paint-order: stroke;
+  stroke: #fffcf4;
+  stroke-width: 4;
+  font-weight: 560;
+}
+.pl-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Hover and focus: faint pencil brackets, never a box. */
+.pl-ink .pl-hover-brackets {
+  opacity: 0;
+  transition: opacity 0.16s;
+}
+.pl-ink .pl-node:hover .pl-hover-brackets,
+.pl-ink .pl-node:focus-visible .pl-hover-brackets {
+  opacity: 0.45;
+}
+.pl-ink .pl-node:focus-visible .pl-hover-brackets {
+  opacity: 0.9;
+  stroke-width: 3;
+}
+.pl-ink .pl-select {
+  animation: pl-draw 0.22s ease-out both;
 }
 .pl-ink .pl-route[role="button"]:hover .pl-route-hit,
 .pl-ink .pl-route:focus-visible .pl-route-hit {
   stroke: #648fff28;
   stroke-width: 15;
 }
-.pl-ink .pl-halo {
-  paint-order: stroke;
-  stroke: #fffcf4;
-  stroke-width: 4;
-  font-weight: 540;
+.pl-ink .pl-dragging .pl-lift {
+  transform: translate(0, -3px) rotate(-0.8deg);
+  filter: drop-shadow(0 7px 6px #2a23140f);
+  transition: transform 0.12s;
 }
-.pl-awake .pl-trace,
-.pl-awake .pl-cross {
-  animation: pl-draw 0.45s ease-out both;
+.pl-ink .pl-photo {
+  transition: opacity 0.5s ease;
 }
-.pl-awake .pl-cross {
-  animation-duration: 0.23s;
+.pl-ink.pl-onphoto .pl-lift {
+  filter: drop-shadow(0 1px 0 #fffcf366);
 }
-.pl-awake .pl-react {
-  animation: pl-rise 0.4s ease-out;
+/* On a photo, ink traces the user's own strokes first; paper only settles in once
+   every outline is down, so the original sketch is never hidden mid-reveal. */
+.pl-intro.pl-onphoto .pl-photo {
+  animation: pl-photo-hold 1.7s ease-in-out;
 }
-.pl-awake .pl-sweat {
-  animation: pl-sweat 1.8s ease-out infinite;
+.pl-intro.pl-onphoto .pl-body {
+  animation:
+    pl-draw 0.46s cubic-bezier(0.4, 0.1, 0.3, 1) both,
+    pl-wash-photo 0.5s ease-out both;
+  animation-delay: var(--d, 0s), calc(var(--d, 0s) + 0.62s);
 }
+@keyframes pl-photo-hold {
+  0%,
+  55% {
+    opacity: 0.95;
+  }
+}
+@keyframes pl-wash-photo {
+  to {
+    fill-opacity: 0.72;
+  }
+}
+
+/* Wake-up: draw outlines left to right, trace arrows, open eyes. */
+.pl-intro .pl-trace,
+.pl-intro .pl-head {
+  animation: pl-draw 0.42s cubic-bezier(0.4, 0.1, 0.3, 1) both;
+  animation-delay: var(--d, 0s);
+}
+.pl-intro .pl-route .pl-trace,
+.pl-intro .pl-route .pl-head {
+  animation-duration: 0.34s;
+}
+.pl-intro .pl-route .pl-head {
+  animation-name: pl-fade;
+  animation-delay: calc(var(--d, 0s) + 0.28s);
+}
+.pl-intro .pl-dash,
+.pl-intro .pl-rate {
+  animation: pl-fade 0.3s both;
+  animation-delay: calc(var(--d, 0s) + 0.3s);
+}
+.pl-intro .pl-body {
+  fill-opacity: 0;
+  animation:
+    pl-draw 0.42s cubic-bezier(0.4, 0.1, 0.3, 1) both,
+    pl-wash 0.3s ease-out both;
+  animation-delay: var(--d, 0s), calc(var(--d, 0s) + 0.3s);
+}
+.pl-intro .pl-label,
+.pl-intro .pl-hand {
+  animation: pl-fade 0.3s ease-out both;
+  animation-delay: calc(var(--d, 0s) + 0.34s);
+}
+/* Details belong to a shape: they arrive only once its outline is down. */
+.pl-intro .pl-deco,
+.pl-intro .pl-react > g > g:not(:has(.pl-trace)),
+.pl-intro .pl-react > g > circle {
+  animation: pl-fade 0.28s ease-out both;
+  animation-delay: calc(var(--d, 0s) + 0.38s);
+}
+.pl-intro.pl-awake .pl-face {
+  transform-box: fill-box;
+  animation: pl-open 0.32s cubic-bezier(0.3, 1.6, 0.5, 1) both;
+  animation-delay: calc(var(--d, 0s) + 0.42s);
+}
+.pl-intro.pl-asleep .pl-face-wrap {
+  animation: pl-fade 0.3s both;
+  animation-delay: calc(var(--d, 0s) + 0.3s);
+}
+.pl-intro .pl-node .pl-lift {
+  animation: pl-settle 0.5s ease-out both;
+  animation-delay: calc(var(--d, 0s) + 0.5s);
+}
+
+/* Handwriting appears stroke by stroke. */
+.pl-writing path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: pl-write 0.16s linear forwards;
+}
+.pl-writing g[stroke="#fffcf3"] path {
+  stroke-dasharray: none;
+  stroke-dashoffset: 0;
+  animation: none;
+}
+.pl-note .pl-ring {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: pl-write 0.45s 0.05s ease-out forwards;
+}
+
+/* Idle life. */
 .pl-awake .pl-blink {
+  transform-box: fill-box;
+  transform-origin: center;
   animation: pl-blink 4.6s infinite;
 }
 .pl-awake .pl-mail {
-  animation: pl-send 0.23s 0.45s both;
+  animation: pl-fade 0.25s both;
+}
+.pl-awake .pl-sweat {
+  transform-box: fill-box;
+  transform-origin: 50% 0;
+  animation: pl-sweat 2.2s ease-out infinite;
+}
+.pl-awake .pl-sweat.falling {
+  animation: pl-fall 1.4s ease-in infinite;
 }
 .pl-awake .pl-drop {
   animation: pl-drop 1.3s ease-in infinite;
 }
-.pl-still * {
+.pl-awake .pl-drop.late {
+  animation-delay: 0.65s;
+}
+.pl-awake .pl-hatch {
+  animation: pl-fade 0.6s ease-out both;
+}
+.pl-asleep .pl-z {
+  animation: pl-z 4s ease-in-out infinite;
+}
+.pl-walk .pl-leg {
+  transform-box: view-box;
+  transform-origin: 0.2px -0.4px;
+  animation: pl-step 0.36s ease-in-out infinite alternate;
+}
+.pl-walk .pl-leg.b {
+  animation-direction: alternate-reverse;
+}
+.pl-awake .pl-fill {
+  transition:
+    y 0.25s,
+    height 0.25s;
+}
+
+/* Failure: anticipation, marker cross, orbiting stars. Recovery: a small bounce. */
+.pl-react {
+  transform-box: fill-box;
+  transform-origin: 50% 70%;
+}
+.pl-fail {
+  animation: pl-shake 0.2s ease-in-out;
+}
+.pl-cross {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: pl-write 0.17s ease-out forwards;
+  animation-delay: 0.2s;
+}
+.pl-cross.b {
+  animation-delay: 0.4s;
+}
+.pl-orbit {
+  animation:
+    pl-fade 0.3s 0.5s both,
+    pl-spin 2.8s linear infinite;
+}
+.pl-bounce {
+  animation: pl-bounce 0.55s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+.pl-grow {
+  animation: pl-grow 0.6s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+.pl-detour .pl-dash {
+  animation: pl-march 0.9s linear infinite;
+}
+.pl-still *:not(.pl-ring, .pl-note, .pl-note *) {
   animation-play-state: paused !important;
 }
-.pl-ink.pl-still .pl-trace,
-.pl-ink.pl-still .pl-cross,
-.pl-ink.pl-still .pl-mail {
-  animation: none;
-}
-@keyframes pl-send {
+
+@keyframes pl-fade {
   from {
     opacity: 0;
   }
+}
+@keyframes pl-wash {
   to {
-    opacity: 1;
+    fill-opacity: 0.9;
   }
 }
 @keyframes pl-draw {
@@ -74,37 +258,64 @@
     stroke-dasharray: 1;
     stroke-dashoffset: 1;
   }
-  to {
+  99% {
     stroke-dasharray: 1;
     stroke-dashoffset: 0;
   }
+  to {
+    stroke-dasharray: none;
+  }
 }
-@keyframes pl-rise {
+@keyframes pl-write {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes pl-open {
+  from {
+    transform: scaleY(0.08);
+  }
+}
+@keyframes pl-settle {
   0%,
   100% {
-    transform: translateY(0);
+    transform: none;
   }
-  43% {
-    transform: translateY(-4px);
+  40% {
+    transform: translateY(-3px);
   }
-  80% {
-    transform: translateY(1px);
+  75% {
+    transform: translateY(0.8px);
   }
 }
 @keyframes pl-sweat {
   0%,
   100% {
     opacity: 0;
-    transform: scale(0.65) translateY(-4px);
+    transform: scale(0.6) translateY(-4px);
   }
   25%,
   65% {
     opacity: 1;
     transform: scale(1) translateY(1px);
   }
-  98% {
+  95% {
     opacity: 0;
-    transform: translateY(7px);
+    transform: translateY(6px);
+  }
+}
+@keyframes pl-fall {
+  0% {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+  25% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(5px, 30px) scale(0.8);
   }
 }
 @keyframes pl-blink {
@@ -131,11 +342,110 @@
     opacity: 0;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .pl-ink * {
-    animation: none !important;
+@keyframes pl-z {
+  0%,
+  100% {
+    opacity: 0;
+    transform: translate(0, 4px);
   }
-  .pl-ink .pl-mail {
+  30%,
+  70% {
+    opacity: 0.8;
+  }
+  85% {
+    opacity: 0;
+    transform: translate(6px, -10px);
+  }
+}
+@keyframes pl-step {
+  from {
+    transform: rotate(-12deg);
+  }
+  to {
+    transform: rotate(12deg);
+  }
+}
+@keyframes pl-shake {
+  0%,
+  100% {
+    transform: none;
+  }
+  20% {
+    transform: translateX(-3px) rotate(-1deg);
+  }
+  45% {
+    transform: translateX(3px) rotate(1deg);
+  }
+  70% {
+    transform: translateX(-2px);
+  }
+}
+@keyframes pl-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes pl-bounce {
+  0% {
+    transform: scale(0.94);
+  }
+  45% {
+    transform: scale(1.05) translateY(-4px);
+  }
+  75% {
+    transform: scale(0.99);
+  }
+  100% {
+    transform: none;
+  }
+}
+@keyframes pl-grow {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.08);
+  }
+  100% {
+    transform: none;
+  }
+}
+@keyframes pl-march {
+  to {
+    stroke-dashoffset: -26;
+  }
+}
+
+/* The page-turn leaf is a static copy: show it finished, never replaying the intro. */
+.pt-leaf *,
+.pt-leaf *::before,
+.pt-leaf *::after {
+  animation: none !important;
+  transition: none !important;
+}
+.pt-leaf .pl-mail,
+.pt-leaf .pl-z {
+  display: none;
+}
+.pt-leaf .pl-writing path,
+.pt-leaf .pl-note .pl-ring,
+.pt-leaf .pl-cross {
+  stroke-dashoffset: 0 !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pl-ink *,
+  .pl-ink {
+    animation: none !important;
+    transition: none !important;
+  }
+  .pl-ink .pl-mail,
+  .pl-ink .pl-z {
     display: none;
+  }
+  .pl-writing path,
+  .pl-note .pl-ring,
+  .pl-cross {
+    stroke-dashoffset: 0 !important;
   }
 }

@@ -5,18 +5,25 @@ import {
   ArrowRight,
   ImagePlus,
   X,
-  HelpCircle,
-  LoaderCircle,
-  Network,
-  Users,
-  Orbit,
   ChevronDown,
 } from "lucide-react";
-import { Scene } from "./scene";
 import { extract } from "./ai";
-import { example, examples, prepare, subjects, type Page } from "./notebook";
-import { createSimulation, step } from "./sim";
+import {
+  beginGemmaThinking,
+  clearGemmaReaction,
+  example,
+  examples,
+  normalizeRotation,
+  prepare,
+  renderRotated,
+  rotateGraph,
+  type Page,
+} from "./notebook";
 import { Notebook } from "./Workspace";
+import { NotebookPage, pages } from "./presentation/Landing";
+import { PageTurn } from "./presentation/PageTurn";
+import { Blot } from "./presentation/creature";
+import { HandText } from "./presentation/hand";
 
 export function Logo({ home }: { home?: () => void }) {
   return (
@@ -26,115 +33,131 @@ export function Logo({ home }: { home?: () => void }) {
     </button>
   );
 }
-function Home({
-  open,
-  upload,
-  help,
-}: {
-  open: (p: Page) => void;
-  upload: () => void;
-  help: () => void;
-}) {
-  const [active, pick] = useState(0);
-  const graph = examples[active],
-    isPend = active === 2;
-  const [time, setTime] = useState(0);
+
+function Reading({ preview, started }: { preview?: string; started: number }) {
+  const [now, setNow] = useState(() => performance.now());
   useEffect(() => {
-    if (!isPend || matchMedia("(prefers-reduced-motion: reduce)").matches)
-      return;
-    const t = setInterval(() => setTime((t) => t + 0.033), 33);
+    const t = setInterval(() => setNow(performance.now()), 100);
     return () => clearInterval(t);
-  }, [isPend]);
-  const launch = () => open(example(graph));
+  }, []);
   return (
-    <main className="home">
-      <header>
-        <Logo />
-        <button onClick={help} className="quiet">
-          <HelpCircle />
-          How it works
-        </button>
-      </header>
-      <div className="intro">
-        <h1>
-          What if your drawings could <em>run?</em>
-        </h1>
-        <p>Turn a photo of your sketch into a live experiment with Gemma 4.</p>
+    <div className="reading" role="status" aria-live="polite">
+      <div className="reading-sheet">
+        {preview && <img src={preview} alt="Your sketch, waiting for recognition" />}
+        <span className="reading-clip" aria-hidden="true">
+          <Paperclip />
+        </span>
+        <span className="reading-scan" aria-hidden="true" />
       </div>
-      <div className={"heroScene " + (isPend ? "swing" : "")}>
-        <Scene
-          key={active}
-          aspect={isPend ? 1.55 : 2.38}
-          graph={graph}
-          snapshot={
-            isPend
-              ? undefined
-              : step(createSimulation(graph), active === 0 ? 700 : 10).snapshot
-          }
-          angle={isPend ? 0.32 * Math.cos(time * 3) : undefined}
-          onNode={launch}
-          paused={false}
-        />
-      </div>
-      <div className="actions">
-        <button className="primary" onClick={upload}>
-          <ImagePlus />
-          Upload sketch
-        </button>
-        <button className="panel" onClick={launch}>
-          Try example <ArrowRight />
-        </button>
-      </div>
-      <nav className="tabs">
-        {[Network, Users, Orbit].map((Icon, i) => (
-          <button key={i} aria-pressed={i === active} onClick={() => pick(i)}>
-            <Icon />
-            {subjects[examples[i].domain]}
-          </button>
-        ))}
-      </nav>
-    </main>
+      <p>
+        <HandText text="gemma 4 is reading your sketch" size={18} label={false} />
+        <span className="pl-sr">Gemma 4 is reading your sketch.</span>
+        <small>
+          finding boxes, labels and arrows · {((now - started) / 1000).toFixed(1)} s
+        </small>
+      </p>
+    </div>
   );
 }
 
 export default function App() {
   const [page, setPage] = useState<Page>();
+  const [sessionId, setSessionId] = useState(0);
+  const [sheet, turn] = useState(0);
   const [modal, setModal] = useState<"upload" | "help" | "examples">();
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
+  const [preview, setPreview] = useState<string>();
+  const [started, setStarted] = useState(0);
+  const [dropping, setDropping] = useState(false);
+  const [pendingDrop, setPendingDrop] = useState<File>();
   const request = useRef<AbortController | null>(null);
+  const thinkingDone = useRef<(() => void) | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    if (modal) dialog.current?.showModal();
-    else dialog.current?.close();
+    if (modal) {
+      if (!dialog.current?.open) dialog.current?.showModal();
+    } else dialog.current?.close();
   }, [modal]);
+  useEffect(
+    () => () => {
+      if (preview) URL.revokeObjectURL(preview);
+    },
+    [preview],
+  );
+  useEffect(
+    () => () => {
+      request.current?.abort();
+      thinkingDone.current?.();
+      thinkingDone.current = null;
+      clearGemmaReaction();
+    },
+    [],
+  );
   function close() {
     request.current?.abort();
+    thinkingDone.current?.();
+    thinkingDone.current = null;
     setModal(undefined);
+    setPendingDrop(undefined);
     setError("");
     setBusy(false);
+    setPreview(undefined);
   }
   function open(p: Page) {
     close();
+    clearGemmaReaction();
+    setSessionId((n) => n + 1);
     setPage(p);
   }
   async function read(file?: File) {
     if (!file || busy) return;
+    setPendingDrop(undefined);
+    setModal("upload");
     setBusy(true);
     setError("");
+    setStarted(performance.now());
+    setPreview(file.type.startsWith("image/") ? URL.createObjectURL(file) : undefined);
     const control = new AbortController();
     request.current = control;
+    let doneThinking: (() => void) | null = null;
     try {
-      const { photo, aspect, blob, thumbnail } = await prepare(file);
+      const { photo, basePhoto, aspect, blob, thumbnail } = await prepare(file);
+      if (control.signal.aborted) return;
+      doneThinking = beginGemmaThinking();
+      thinkingDone.current = doneThinking;
       const result = await extract(blob, control.signal);
       if (control.signal.aborted) return;
+      const rotation = normalizeRotation(result.rotation ?? 0);
+      let finalPhoto = photo;
+      let finalThumbnail = thumbnail;
+      let finalAspect = aspect;
+      let finalGraph = result.data;
+      if (rotation !== 0) {
+        const turned = await renderRotated(basePhoto, rotation);
+        if (control.signal.aborted) return;
+        finalPhoto = turned.photo;
+        finalThumbnail = turned.thumbnail;
+        finalAspect = turned.aspect;
+        finalGraph = rotateGraph(result.data, rotation);
+      }
       open({
-        graph: result.data,
-        photo,
-        thumbnail,
-        aspect,
+        graph: finalGraph,
+        photo: finalPhoto,
+        basePhoto,
+        rotation,
+        thumbnail: finalThumbnail,
+        aspect: finalAspect,
         warnings: result.warnings,
+        autoRotated: rotation !== 0,
+        recognition: {
+          model: result.model,
+          elapsedMs: result.elapsedMs,
+          nodes: finalGraph.nodes.length,
+          edges: finalGraph.edges.length,
+          domain: finalGraph.domain,
+        },
         source:
           result.model + " · " + (result.elapsedMs / 1000).toFixed(1) + "s",
       });
@@ -145,24 +168,59 @@ export default function App() {
         );
         setBusy(false);
       }
+    } finally {
+      doneThinking?.();
+      if (thinkingDone.current === doneThinking) thinkingDone.current = null;
     }
   }
+  const view = page
+    ? "notebook:" + sessionId + ":" + page.graph.title
+    : "page:" + sheet;
   return (
-    <>
-      {page ? (
-        <Notebook
-          key={page.graph.title + page.source}
-          page={page}
-          home={() => setPage(undefined)}
-          help={() => setModal("help")}
-        />
-      ) : (
-        <Home
-          open={open}
-          upload={() => setModal("upload")}
-          help={() => setModal("help")}
-        />
-      )}
+    <div
+      className={"nb-desk" + (page ? " in-notebook" : "")}
+      onDragOver={(e) => {
+        if (page || ![...e.dataTransfer.types].includes("Files")) return;
+        e.preventDefault();
+        setDropping(true);
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target || !e.relatedTarget) setDropping(false);
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDropping(false);
+        const file = e.dataTransfer.files[0];
+        if (page || busy || !file) return;
+        setError("");
+        setPendingDrop(file);
+        setModal("upload");
+      }}
+    >
+      <PageTurn id={view} order={page ? 10 : sheet} className="nb-sheet">
+        {page ? (
+          <Notebook
+            key={sessionId}
+            page={page}
+            home={() => {
+              clearGemmaReaction();
+              setPage(undefined);
+            }}
+            help={() => setModal("help")}
+          />
+        ) : (
+          <NotebookPage
+            index={sheet}
+            go={turn}
+            open={open}
+            upload={() => setModal("upload")}
+            help={() => setModal("help")}
+            more={() => setModal("examples")}
+            dropping={dropping}
+          />
+        )}
+      </PageTurn>
+      <Blot className="nb-blot" />
       <dialog
         ref={dialog}
         onCancel={close}
@@ -176,12 +234,32 @@ export default function App() {
           </button>
           {modal === "upload" ? (
             <>
-              <h2>{busy ? "Reading your sketch…" : "Upload a sketch"}</h2>
-              <p>
-                Use a clear photo with labels and arrows. A resized copy goes to
-                Gemma 4 via Google for recognition. Leave out private
-                information.
-              </p>
+              <h2>{busy ? "Reading your sketch" : "Clip a sketch to the page"}</h2>
+              {busy ? (
+                <Reading preview={preview} started={started} />
+              ) : (
+                <>
+                  <p>
+                    Use a clear photo with labels and arrows. A resized copy
+                    goes to Gemma 4 via Google for recognition. Leave out
+                    private information.
+                  </p>
+                  <button
+                    className="drop"
+                    onClick={() => pendingDrop ? read(pendingDrop) : input.current?.click()}
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      read(e.dataTransfer.files[0]);
+                    }}
+                  >
+                    <ImagePlus />
+                    {pendingDrop ? "Send sketch to Gemma 4" : "Choose or drop a photo"}
+                    <small>{pendingDrop?.name ?? "JPG, PNG or WebP · up to 20 MB"}</small>
+                  </button>
+                </>
+              )}
               <input
                 hidden
                 type="file"
@@ -192,33 +270,15 @@ export default function App() {
                   e.currentTarget.value = "";
                 }}
               />
-              <button
-                className="drop"
-                disabled={busy}
-                onClick={() => input.current?.click()}
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  read(e.dataTransfer.files[0]);
-                }}
-              >
-                {busy ? (
-                  <>
-                    <LoaderCircle className="spin" />
-                    Finding objects and connections
-                  </>
-                ) : (
-                  <>
-                    <ImagePlus />
-                    Choose or drop a photo
-                    <small>JPG, PNG or WebP · up to 20 MB</small>
-                  </>
-                )}
-              </button>
               {error && (
                 <p className="error" role="alert">
                   {error}
                 </p>
+              )}
+              {error && preview && (
+                <button onClick={() => input.current?.click()}>
+                  Try another photo <ArrowRight />
+                </button>
               )}
               <button onClick={busy ? close : () => setModal("examples")}>
                 {busy ? "Cancel" : "Try an example instead"} <ArrowRight />
@@ -275,6 +335,9 @@ export default function App() {
           )}
         </section>
       </dialog>
-    </>
+      <span className="pl-sr" aria-live="polite">
+        {page ? "" : `Page ${sheet + 1} of ${pages.length}: ${pages[sheet]!.title}`}
+      </span>
+    </div>
   );
 }
