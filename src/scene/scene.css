@@ -1,0 +1,140 @@
+.pl-ink {
+  display: block;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
+}
+.pl-ink .pl-node {
+  touch-action: none;
+  cursor: pointer;
+}
+.pl-ink [role="button"] {
+  outline: none;
+  cursor: pointer;
+}
+.pl-ink .pl-node:hover .pl-focus,
+.pl-ink .pl-node:focus-visible .pl-focus {
+  stroke: #527ee1;
+  fill: #648fff18;
+  stroke-width: 2;
+}
+.pl-ink .pl-route[role="button"]:hover .pl-route-hit,
+.pl-ink .pl-route:focus-visible .pl-route-hit {
+  stroke: #648fff28;
+  stroke-width: 15;
+}
+.pl-ink .pl-halo {
+  paint-order: stroke;
+  stroke: #fffcf4;
+  stroke-width: 4;
+  font-weight: 540;
+}
+.pl-awake .pl-trace,
+.pl-awake .pl-cross {
+  animation: pl-draw 0.45s ease-out both;
+  stroke-dasharray: 1;
+}
+.pl-awake .pl-cross {
+  animation-duration: 0.23s;
+}
+.pl-awake .pl-react {
+  animation: pl-rise 0.4s ease-out;
+}
+.pl-awake .pl-sweat {
+  animation: pl-sweat 1.8s ease-out infinite;
+}
+.pl-awake .pl-blink {
+  animation: pl-blink 4.6s infinite;
+}
+.pl-awake .pl-mail {
+  animation: pl-send 0.23s 0.45s both;
+}
+.pl-awake .pl-drop {
+  animation: pl-drop 1.3s ease-in infinite;
+}
+.pl-still * {
+  animation-play-state: paused !important;
+}
+.pl-ink.pl-still .pl-trace,
+.pl-ink.pl-still .pl-cross,
+.pl-ink.pl-still .pl-mail {
+  animation: none;
+}
+@keyframes pl-send {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes pl-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes pl-rise {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  43% {
+    transform: translateY(-4px);
+  }
+  80% {
+    transform: translateY(1px);
+  }
+}
+@keyframes pl-sweat {
+  0%,
+  100% {
+    opacity: 0;
+    transform: scale(0.65) translateY(-4px);
+  }
+  25%,
+  65% {
+    opacity: 1;
+    transform: scale(1) translateY(1px);
+  }
+  98% {
+    opacity: 0;
+    transform: translateY(7px);
+  }
+}
+@keyframes pl-blink {
+  0%,
+  92%,
+  98%,
+  100% {
+    transform: scaleY(1);
+  }
+  95% {
+    transform: scaleY(0.05);
+  }
+}
+@keyframes pl-drop {
+  0% {
+    transform: translate(4px, -5px);
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(34px, 23px) rotate(47deg);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pl-ink * {
+    animation: none !important;
+  }
+  .pl-ink .pl-mail {
+    display: none;
+  }
+}
